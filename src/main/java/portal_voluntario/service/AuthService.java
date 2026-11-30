@@ -1,13 +1,16 @@
 package portal_voluntario.service;
 
+import portal_voluntario.exception.NaoAutenticadoException;
+import portal_voluntario.exception.RegraNegocioException;
+
+import java.time.Instant;
 import java.util.Locale;
-import org.springframework.http.HttpStatus;
+import java.util.Optional;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 import portal_voluntario.api.dto.AuthResponse;
 import portal_voluntario.api.dto.AdminUserRequest;
 import portal_voluntario.api.dto.LoginRequest;
@@ -18,6 +21,12 @@ import portal_voluntario.domain.Usuario;
 import portal_voluntario.repository.UsuarioRepository;
 import portal_voluntario.security.JwtService;
 import portal_voluntario.security.JwtService.IssuedToken;
+import portal_voluntario.security.JwtService.RefreshValido;
+import portal_voluntario.security.LimitadorTentativas;
+import portal_voluntario.domain.SessaoRefresh;
+import portal_voluntario.repository.SessaoRefreshRepository;
+import portal_voluntario.exception.MuitasTentativasException;
+import org.springframework.security.core.AuthenticationException;
 
 @Service
 public class AuthService {
@@ -26,12 +35,18 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final AuthenticationManager authenticationManager;
     private final JwtService jwtService;
+    private final SessaoRefreshRepository sessoes;
+    private final LimitadorTentativas limitador;
 
     public AuthService(
             UsuarioRepository usuarioRepository,
             PasswordEncoder passwordEncoder,
             AuthenticationManager authenticationManager,
-            JwtService jwtService) {
+            JwtService jwtService,
+            SessaoRefreshRepository sessoes,
+            LimitadorTentativas limitador) {
+        this.sessoes = sessoes;
+        this.limitador = limitador;
         this.usuarioRepository = usuarioRepository;
         this.passwordEncoder = passwordEncoder;
         this.authenticationManager = authenticationManager;
@@ -42,12 +57,12 @@ public class AuthService {
     public UsuarioResponse registrar(RegisterRequest request) {
         String email = normalizarEmail(request.email());
         if (usuarioRepository.existsByEmailIgnoreCase(email)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "E-mail já cadastrado");
+            throw new RegraNegocioException("E-mail já cadastrado");
         }
 
         String matriculaRa = normalizarMatricula(request.matriculaRa());
         if (matriculaRa != null && usuarioRepository.existsByMatriculaRa(matriculaRa)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Matrícula/RA já cadastrado");
+            throw new RegraNegocioException("Matrícula/RA já cadastrado");
         }
 
         Usuario usuario = new Usuario(
@@ -60,11 +75,11 @@ public class AuthService {
     public UsuarioResponse criarUsuario(AdminUserRequest request) {
         String email = normalizarEmail(request.email());
         if (usuarioRepository.existsByEmailIgnoreCase(email)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "E-mail já cadastrado");
+            throw new RegraNegocioException("E-mail já cadastrado");
         }
         String matriculaRa = normalizarMatricula(request.matriculaRa());
         if (matriculaRa != null && usuarioRepository.existsByMatriculaRa(matriculaRa)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Matrícula/RA já cadastrado");
+            throw new RegraNegocioException("Matrícula/RA já cadastrado");
         }
         Usuario usuario = new Usuario(
                 request.nome().trim(), email, passwordEncoder.encode(request.senha()),
@@ -72,15 +87,82 @@ public class AuthService {
         return UsuarioResponse.from(usuarioRepository.save(usuario));
     }
 
-    @Transactional(readOnly = true)
-    public AuthResponse entrar(LoginRequest request) {
+    /**
+     * Autentica e abre uma sessão (um refresh token ativo por login/dispositivo).
+     * Após {@code app.rate-limit.login-max-failures} falhas seguidas a conta fica bloqueada
+     * temporariamente (429), mesmo com tentativas vindas de IPs diferentes.
+     */
+    @Transactional
+    public Sessao entrar(LoginRequest request) {
         String email = normalizarEmail(request.email());
-        authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(email, request.senha()));
+        long bloqueio = limitador.bloqueioConta(email);
+        if (bloqueio > 0) {
+            throw new MuitasTentativasException(
+                    "Muitas tentativas de login. Aguarde " + bloqueio + " segundos e tente novamente");
+        }
+        try {
+            authenticationManager.authenticate(new UsernamePasswordAuthenticationToken(email, request.senha()));
+        } catch (AuthenticationException exception) {
+            limitador.registrarFalhaLogin(email);
+            throw exception;
+        }
+        limitador.registrarSucessoLogin(email);
         Usuario usuario = usuarioRepository.findByEmailIgnoreCase(email)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Credenciais inválidas"));
-        IssuedToken token = jwtService.issue(usuario);
-        return new AuthResponse(token.value(), "Bearer", token.expiresAt(), UsuarioResponse.from(usuario));
+                .orElseThrow(() -> new NaoAutenticadoException("Credenciais inválidas"));
+        sessoes.deleteExpiradas(usuario.getId(), Instant.now());
+        return emitirSessao(usuario);
+    }
+
+    /**
+     * Rotação do refresh token: a sessão apresentada é apagada e outra é criada.
+     * Um refresh token com assinatura válida cuja sessão já não existe foi <b>reutilizado</b>
+     * (provável roubo): todas as sessões e access tokens da conta são invalidados.
+     */
+    @Transactional(noRollbackFor = NaoAutenticadoException.class)
+    public Sessao renovar(String refreshToken) {
+        RefreshValido refresh = jwtService.validarRefresh(refreshToken)
+                .orElseThrow(() -> new NaoAutenticadoException("Sessão expirada. Entre novamente."));
+        Usuario usuario = usuarioRepository.findByIdForUpdate(refresh.usuarioId())
+                .orElseThrow(() -> new NaoAutenticadoException("Sessão expirada. Entre novamente."));
+        SessaoRefresh sessao = sessoes.findById(refresh.sessaoId())
+                .filter(atual -> atual.getUsuario().getId().equals(usuario.getId()))
+                .orElse(null);
+        if (sessao == null) {
+            encerrarTodas(usuario);
+            throw new NaoAutenticadoException("Sessão encerrada por segurança. Entre novamente.");
+        }
+        sessoes.delete(sessao);
+        return emitirSessao(usuario);
+    }
+
+    /**
+     * Encerra as sessões do titular identificado pelo access token ou pelo refresh token:
+     * apaga os refresh tokens e incrementa a versão da credencial, invalidando os access tokens.
+     */
+    @Transactional
+    public void sair(String emailAutenticado, String refreshToken) {
+        Optional.ofNullable(emailAutenticado)
+                .flatMap(usuarioRepository::findByEmailIgnoreCase)
+                .or(() -> jwtService.validarRefresh(refreshToken)
+                        .flatMap(refresh -> usuarioRepository.findById(refresh.usuarioId())))
+                .ifPresent(this::encerrarTodas);
+    }
+
+    private void encerrarTodas(Usuario usuario) {
+        sessoes.deleteAllByUsuarioId(usuario.getId());
+        usuario.encerrarSessoes();
+    }
+
+    private Sessao emitirSessao(Usuario usuario) {
+        IssuedToken access = jwtService.issue(usuario);
+        IssuedToken refresh = jwtService.issueRefresh(usuario);
+        sessoes.save(new SessaoRefresh(refresh.id(), usuario, refresh.expiresAt()));
+        return new Sessao(
+                new AuthResponse(access.value(), "Bearer", access.expiresAt(), UsuarioResponse.from(usuario)),
+                refresh);
+    }
+
+    public record Sessao(AuthResponse resposta, IssuedToken refreshToken) {
     }
 
     private String normalizarEmail(String email) {

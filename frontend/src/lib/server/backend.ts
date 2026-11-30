@@ -21,9 +21,10 @@ export async function backendRequest(path: string, options: RequestInit = {}, to
       400: "Confira os dados informados.", 401: "Credenciais inválidas ou sessão expirada. Entre novamente.",
       403: "Você não tem permissão para esta operação.", 404: "Registro não encontrado.",
       409: "A operação conflita com o estado atual do registro. Atualize a página.",
+      429: "Muitas tentativas. Aguarde alguns minutos e tente novamente.",
     };
     const problem = z.object({ detail: z.string().min(1).max(500) }).safeParse(await response.json().catch(() => null));
-    const message = [400, 403, 404, 409, 413].includes(response.status) && problem.success
+    const message = [400, 403, 404, 409, 413, 429].includes(response.status) && problem.success
       ? problem.data.detail : messages[response.status] ?? "A API não conseguiu concluir a operação.";
     throw new RequestSecurityError(message, response.status >= 500 ? 502 : response.status);
   }

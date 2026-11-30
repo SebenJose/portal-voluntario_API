@@ -82,6 +82,11 @@ public class Usuario {
         this.versaoCredencial++;
     }
 
+    /** Invalida todos os access e refresh tokens já emitidos para a conta (logout). */
+    public void encerrarSessoes() {
+        this.versaoCredencial++;
+    }
+
     public void definirAtivo(boolean ativo) {
         if (this.ativo != ativo) {
             this.ativo = ativo;

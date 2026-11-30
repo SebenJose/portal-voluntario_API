@@ -129,12 +129,32 @@ test("corpo de requisição respeita limites de tamanho e tipo", async () => {
   await assert.rejects(readAuthJson(request("/api/auth/login", {}, undefined, { "Content-Type": "text/plain" })), (error: unknown) => error instanceof RequestSecurityError && error.status === 415);
 });
 
-test("logout revoga a sessão e expira o cookie", async () => {
+test("logout revoga a sessão, avisa a API e expira o cookie", async () => {
   const session = await createSessionToken(user, "token-logout", expiry());
-  const result = await logout(request("/api/auth/logout", {}, session.token));
-  assert.equal(result.status, 204);
-  assert.match(result.headers.get("set-cookie") ?? "", /Max-Age=0/iu);
-  assert.equal(await verifySessionToken(session.token), null);
+  const calls: { url: string; authorization: string | null }[] = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), authorization: new Headers(init?.headers).get("authorization") });
+    return new Response(null, { status: 204 });
+  };
+  try {
+    const result = await logout(request("/api/auth/logout", {}, session.token));
+    assert.equal(result.status, 204);
+    assert.match(result.headers.get("set-cookie") ?? "", /Max-Age=0/iu);
+    assert.equal(await verifySessionToken(session.token), null);
+    assert.equal(calls.length, 1);
+    assert.match(calls[0].url, /\/auth\/logout$/u);
+    assert.equal(calls[0].authorization, "Bearer token-logout");
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("logout encerra a sessão local mesmo com a API indisponível", async () => {
+  const session = await createSessionToken(user, "token-offline", expiry());
+  globalThis.fetch = async () => { throw new TypeError("offline"); };
+  try {
+    const result = await logout(request("/api/auth/logout", {}, session.token));
+    assert.equal(result.status, 204);
+    assert.equal(await verifySessionToken(session.token), null);
+  } finally { globalThis.fetch = originalFetch; }
 });
 
 test("lote de presença preserva sucessos e identifica falhas", async () => {
