@@ -1,7 +1,8 @@
 package portal_voluntario.service;
 
+import portal_voluntario.config.properties.PortalProperties;
+
 import java.time.OffsetDateTime;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.mail.*;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -21,10 +22,9 @@ public class CertificadoEmailService {
     private final String remetente;
 
     public CertificadoEmailService(RegistroAtividadeRepository registros, CertificadoEmitidoRepository certificados,
-            JavaMailSender mail, PlatformTransactionManager manager, @Value("${app.frontend-url}") String frontend,
-            @Value("${app.mail.from}") String remetente) {
+            JavaMailSender mail, PlatformTransactionManager manager, PortalProperties properties) {
         this.registros = registros; this.certificados = certificados; this.mail = mail;
-        this.transaction = new TransactionTemplate(manager); this.frontend = frontend.replaceAll("/+$", ""); this.remetente = remetente;
+        this.transaction = new TransactionTemplate(manager); this.frontend = properties.frontendBase(); this.remetente = properties.mail().from();
     }
 
     public void enviarPendentes() {

@@ -1,5 +1,11 @@
 package portal_voluntario.service;
 
+import portal_voluntario.config.properties.PortalProperties;
+
+import portal_voluntario.exception.ApiException;
+import portal_voluntario.exception.NaoAutenticadoException;
+import portal_voluntario.exception.RequisicaoInvalidaException;
+
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -9,15 +15,12 @@ import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Locale;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
 import org.springframework.mail.MailException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 import portal_voluntario.api.dto.*;
 import portal_voluntario.domain.RecuperacaoSenha;
 import portal_voluntario.domain.Usuario;
@@ -34,19 +37,19 @@ public class ContaService {
     private final SecureRandom random = new SecureRandom();
 
     public ContaService(UsuarioRepository usuarios, RecuperacaoSenhaRepository recuperacoes, PasswordEncoder encoder,
-            JavaMailSender mail, @Value("${app.frontend-url}") String frontendUrl, @Value("${app.mail.from}") String remetente) {
+            JavaMailSender mail, PortalProperties properties) {
         this.usuarios = usuarios;
         this.recuperacoes = recuperacoes;
         this.encoder = encoder;
         this.mail = mail;
-        this.frontendUrl = frontendUrl.replaceAll("/+$", "");
-        this.remetente = remetente;
+        this.frontendUrl = properties.frontendBase();
+        this.remetente = properties.mail().from();
     }
 
     @Transactional(readOnly = true)
     public UsuarioResponse consultar(String email) {
         Usuario usuario = usuarios.findByEmailIgnoreCase(email)
-                .filter(Usuario::isAtivo).orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+                .filter(Usuario::isAtivo).orElseThrow(() -> new NaoAutenticadoException("Sessão inválida. Entre novamente."));
         return UsuarioResponse.from(usuario);
     }
 
@@ -91,19 +94,19 @@ public class ContaService {
     @Transactional
     public void alterarSenha(String email, AlterarSenhaRequest request) {
         Usuario usuario = usuarios.findByEmailForUpdate(email).filter(Usuario::isAtivo)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+                .orElseThrow(() -> new NaoAutenticadoException("Sessão inválida. Entre novamente."));
         if (!encoder.matches(request.senhaAtual(), usuario.getSenha())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A senha atual está incorreta");
+            throw new RequisicaoInvalidaException("A senha atual está incorreta");
         }
         if (encoder.matches(request.novaSenha(), usuario.getSenha())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Escolha uma senha diferente da atual");
+            throw new RequisicaoInvalidaException("Escolha uma senha diferente da atual");
         }
         usuario.alterarSenha(encoder.encode(request.novaSenha()));
         recuperacoes.deleteById(usuario.getId());
     }
 
-    private ResponseStatusException tokenInvalido() {
-        return new ResponseStatusException(HttpStatus.BAD_REQUEST, "O link é inválido ou expirou. Solicite uma nova recuperação");
+    private ApiException tokenInvalido() {
+        return new RequisicaoInvalidaException("O link é inválido ou expirou. Solicite uma nova recuperação");
     }
 
     private String hash(String token) {

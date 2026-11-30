@@ -1,5 +1,7 @@
 package portal_voluntario.repository;
 
+import org.springframework.data.jpa.repository.EntityGraph;
+
 import java.util.List;
 import org.springframework.data.jpa.repository.JpaRepository;
 import portal_voluntario.domain.RegistroAtividade;
@@ -14,9 +16,11 @@ public interface RegistroAtividadeRepository extends JpaRepository<RegistroAtivi
             """)
     List<portal_voluntario.repository.projection.HorasPorUsuarioEixo> somarHorasPorEstudanteEixo();
 
+    @EntityGraph(attributePaths = {"usuario", "oportunidade", "grupoHoras"})
     List<RegistroAtividade> findAllByUsuarioEmailIgnoreCase(String email);
 
     java.util.Optional<RegistroAtividade> findByUsuarioIdAndOportunidadeId(Long usuarioId, Long oportunidadeId);
+    @EntityGraph(attributePaths = {"usuario", "oportunidade", "grupoHoras"})
     List<RegistroAtividade> findAllByOportunidadeIdOrderByIdDesc(Long oportunidadeId);
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @org.springframework.data.jpa.repository.Query("select r from RegistroAtividade r where r.id = :id")

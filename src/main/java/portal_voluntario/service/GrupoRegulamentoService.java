@@ -1,5 +1,7 @@
 package portal_voluntario.service;
 
+import portal_voluntario.exception.RegraNegocioException;
+
 import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -9,8 +11,6 @@ import portal_voluntario.domain.CategoriaEixo;
 import portal_voluntario.domain.GrupoRegulamento;
 import portal_voluntario.api.dto.LimiteRegulamentoRequest;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class GrupoRegulamentoService {
@@ -34,7 +34,7 @@ public class GrupoRegulamentoService {
         try {
             return GrupoRegulamentoResponse.from(grupoRepository.saveAndFlush(grupo));
         } catch (DataIntegrityViolationException exception) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "O eixo foi configurado por outra solicitação; atualize e tente novamente");
+            throw new RegraNegocioException("O eixo foi configurado por outra solicitação; atualize e tente novamente");
         }
     }
 }

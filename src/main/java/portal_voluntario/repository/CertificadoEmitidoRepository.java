@@ -9,4 +9,11 @@ public interface CertificadoEmitidoRepository extends JpaRepository<CertificadoE
             """)
     Optional<CertificadoEmitido> findByRegistroId(Long registroId);
     List<CertificadoEmitido> findAllByRegistroIdOrderByVersaoDesc(Long registroId);
+
+    /** Versão atual dos certificados de vários registros em uma consulta (evita N+1 nas listagens). */
+    @org.springframework.data.jpa.repository.Query("""
+            select c from CertificadoEmitido c where c.registro.id in :registroIds
+              and c.versao = (select max(atual.versao) from CertificadoEmitido atual where atual.registro.id = c.registro.id)
+            """)
+    List<CertificadoEmitido> findAtuaisByRegistroIds(java.util.Collection<Long> registroIds);
 }

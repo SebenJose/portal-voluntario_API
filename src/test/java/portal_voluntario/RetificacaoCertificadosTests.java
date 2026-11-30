@@ -72,9 +72,19 @@ class RetificacaoCertificadosTests {
                 inicio, inicio.plusHours(3), ensino, organizador));
         inscricao = new Inscricao(estudante, curso); inscricao.marcarPresenca(StatusParticipacao.PRESENTE);
         inscricoes.save(inscricao);
-        var emitido = service.emitir(curso.getId(), new EmitirCertificadosRequest(List.of(inscricao.getId())), organizador.getEmail()).getFirst();
+        var emitido = comoOrganizador(() -> service.emitir(curso.getId(), new EmitirCertificadosRequest(List.of(inscricao.getId())), organizador.getEmail())).getFirst();
         registroId = emitido.id(); original = certificados.findById(emitido.codigo()).orElseThrow();
     }
+    /** Chamadas diretas ao service passam pelo @PreAuthorize: precisam de um usuário autenticado. */
+    <T> T comoOrganizador(java.util.function.Supplier<T> acao) {
+        var contexto = org.springframework.security.core.context.SecurityContextHolder.createEmptyContext();
+        contexto.setAuthentication(new org.springframework.security.authentication.TestingAuthenticationToken(
+                organizador.getEmail(), null, "ROLE_ORGANIZADOR"));
+        org.springframework.security.core.context.SecurityContextHolder.setContext(contexto);
+        try { return acao.get(); }
+        finally { org.springframework.security.core.context.SecurityContextHolder.clearContext(); }
+    }
+
     RequestPostProcessor auth(Usuario usuario) {
         return jwt().jwt(token -> token.subject(usuario.getEmail())).authorities(new SimpleGrantedAuthority("ROLE_" + usuario.getRole().name()));
     }
@@ -144,11 +154,11 @@ class RetificacaoCertificadosTests {
                     .andExpect(jsonPath("$[0].responsavelNome").value("Admin"))
                     .andExpect(jsonPath("$[2].motivo").isEmpty());
         }
-        service.emitir(curso.getId(), new EmitirCertificadosRequest(List.of(inscricao.getId())), organizador.getEmail());
+        comoOrganizador(() -> service.emitir(curso.getId(), new EmitirCertificadosRequest(List.of(inscricao.getId())), organizador.getEmail()));
         assertThat(certificados.count()).isEqualTo(3);
         assertThat(certificados.findByRegistroId(registroId).orElseThrow().getCodigo()).isEqualTo(segundo);
         assertThat(dashboard.consultar(estudante.getEmail()).horasTotais()).isEqualByComparingTo("9");
-        service.revogar(curso.getId(), registroId, "Emissão cancelada", organizador.getEmail());
+        comoOrganizador(() -> service.revogar(curso.getId(), registroId, "Emissão cancelada", organizador.getEmail()));
         mvc.perform(get("/api/v1/certificados/verificar/" + segundo)).andExpect(jsonPath("$.situacao").value("REVOGADO"));
         mvc.perform(get("/api/v1/certificados/verificar/" + primeiro)).andExpect(jsonPath("$.situacao").value("RETIFICADO"));
         assertThat(dashboard.consultar(estudante.getEmail()).horasTotais()).isEqualByComparingTo("0");
@@ -189,7 +199,7 @@ class RetificacaoCertificadosTests {
         UUID novo = retificar(original.getCodigo(), "5", organizador);
         mvc.perform(post(rota()).with(auth(admin)).contentType(MediaType.APPLICATION_JSON)
                 .content(payload(original.getCodigo(), "9", "PESQUISA"))).andExpect(status().isConflict());
-        service.revogar(curso.getId(), registroId, "Revogado", admin.getEmail());
+        comoOrganizador(() -> service.revogar(curso.getId(), registroId, "Revogado", admin.getEmail()));
         mvc.perform(post(rota()).with(auth(admin)).contentType(MediaType.APPLICATION_JSON)
                 .content(payload(novo, "9", "PESQUISA"))).andExpect(status().isConflict());
         assertThat(certificados.count()).isEqualTo(2);

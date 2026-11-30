@@ -1,11 +1,23 @@
 package portal_voluntario.service;
 
+import org.springframework.data.domain.Sort;
+
+import org.springframework.data.domain.Pageable;
+
+import org.springframework.data.domain.PageRequest;
+
+import org.springframework.data.domain.Page;
+
+import portal_voluntario.exception.AcessoNegadoException;
+import portal_voluntario.exception.NaoAutenticadoException;
+import portal_voluntario.exception.RecursoNaoEncontradoException;
+import portal_voluntario.exception.RegraNegocioException;
+import portal_voluntario.exception.RequisicaoInvalidaException;
+
 import java.time.LocalDate;
 import java.util.List;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 import portal_voluntario.api.dto.RevisaoSubmissaoRequest;
 import portal_voluntario.api.dto.SubmissaoExternaRequest;
 import portal_voluntario.api.dto.SubmissaoExternaResponse;
@@ -46,12 +58,12 @@ public class SubmissaoExternaService {
     public SubmissaoExternaResponse criar(SubmissaoExternaRequest request, String email) {
         boolean possuiUrl = request.urlDocumento() != null && !request.urlDocumento().isBlank();
         if (possuiUrl == (request.documentoId() != null)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Informe um arquivo enviado ou um link de comprovante");
+            throw new RequisicaoInvalidaException("Informe um arquivo enviado ou um link de comprovante");
         }
         Usuario usuario = usuarioRepository.findByEmailIgnoreCase(email)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Usuário não encontrado"));
+                .orElseThrow(() -> new NaoAutenticadoException("Usuário não encontrado"));
         GrupoRegulamento grupo = grupoRepository.findById(request.grupoHorasId())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Grupo de horas não encontrado"));
+                .orElseThrow(() -> new RecursoNaoEncontradoException("Grupo de horas não encontrado"));
         SubmissaoExterna submissao = new SubmissaoExterna(
                 usuario, request.titulo().trim(), request.horasDeclaradas(),
                 possuiUrl ? request.urlDocumento().trim() : null, grupo);
@@ -59,7 +71,7 @@ public class SubmissaoExternaService {
         if (request.documentoId() != null) {
             var documento = documentos.findByIdForUpdate(request.documentoId())
                     .filter(item -> item.getUsuario().getId().equals(usuario.getId()))
-                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Documento não encontrado na sua conta"));
+                    .orElseThrow(() -> new RequisicaoInvalidaException("Documento não encontrado na sua conta"));
             submissao.definirDocumento(documento);
         }
         return SubmissaoExternaResponse.from(submissaoRepository.save(submissao));
@@ -68,7 +80,7 @@ public class SubmissaoExternaService {
     @Transactional(readOnly = true)
     public List<SubmissaoExternaResponse> minhas(String email, LocalDate de, LocalDate ate) {
         if (de != null && ate != null && ate.isBefore(de)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A data final não pode ser anterior à inicial");
+            throw new RequisicaoInvalidaException("A data final não pode ser anterior à inicial");
         }
         var encontradas = de == null && ate == null
                 ? submissaoRepository.findAllByUsuarioEmailIgnoreCaseOrderByIdDesc(email)
@@ -79,27 +91,33 @@ public class SubmissaoExternaService {
 
     @Transactional(readOnly = true)
     public List<SubmissaoExternaResponse> listarTodas() {
-        return submissaoRepository.findAll().stream().map(SubmissaoExternaResponse::from).toList();
+        return submissaoRepository.findAllByOrderByIdDesc().stream().map(SubmissaoExternaResponse::from).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public Page<SubmissaoExternaResponse> listarPaginado(Pageable pageable) {
+        return submissaoRepository.findAllBy(PageRequest.of(pageable.getPageNumber(), Math.min(pageable.getPageSize(), 100),
+                Sort.by(Sort.Direction.DESC, "id"))).map(SubmissaoExternaResponse::from);
     }
 
     @Transactional
     public SubmissaoExternaResponse revisar(Long id, RevisaoSubmissaoRequest request, String email) {
         Usuario responsavel = usuarioRepository.findByEmailIgnoreCase(email)
                 .filter(usuario -> usuario.getRole() == Role.ADMINISTRADOR && usuario.isAtivo())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "A revisão exige um administrador ativo"));
+                .orElseThrow(() -> new AcessoNegadoException("A revisão exige um administrador ativo"));
         if (request.statusValidacao() == StatusValidacao.PENDENTE) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A revisão deve aprovar ou rejeitar a submissão");
+            throw new RequisicaoInvalidaException("A revisão deve aprovar ou rejeitar a submissão");
         }
         SubmissaoExterna submissao = submissaoRepository.findByIdForUpdate(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Submissão não encontrada"));
+                .orElseThrow(() -> new RecursoNaoEncontradoException("Submissão não encontrada"));
         if (submissao.getVersaoRevisao() != request.versaoEsperada()) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Esta submissão foi revisada por outra sessão. Atualize os dados antes de decidir novamente");
+            throw new RegraNegocioException("Esta submissão foi revisada por outra sessão. Atualize os dados antes de decidir novamente");
         }
         if (submissao.getStatusValidacao() == request.statusValidacao()) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "A submissão já possui esta decisão");
+            throw new RegraNegocioException("A submissão já possui esta decisão");
         }
         if (request.statusValidacao() == StatusValidacao.APROVADA && submissao.getGrupoHoras() == null) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "A submissão precisa ter um eixo definido antes da aprovação");
+            throw new RegraNegocioException("A submissão precisa ter um eixo definido antes da aprovação");
         }
         revisoes.save(new RevisaoSubmissao(submissao, responsavel, submissao.getStatusValidacao(),
                 request.statusValidacao(), request.justificativa().trim()));
@@ -111,11 +129,11 @@ public class SubmissaoExternaService {
     @Transactional(readOnly = true)
     public List<RevisaoSubmissaoResponse> historico(Long id, String email) {
         SubmissaoExterna submissao = submissaoRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Submissão não encontrada"));
+                .orElseThrow(() -> new RecursoNaoEncontradoException("Submissão não encontrada"));
         Usuario usuario = usuarioRepository.findByEmailIgnoreCase(email)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Usuário não encontrado"));
+                .orElseThrow(() -> new NaoAutenticadoException("Usuário não encontrado"));
         if (usuario.getRole() != Role.ADMINISTRADOR && !submissao.getUsuario().getId().equals(usuario.getId())) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Submissão não encontrada");
+            throw new RecursoNaoEncontradoException("Submissão não encontrada");
         }
         return revisoes.findAllBySubmissaoIdOrderByIdDesc(id).stream().map(RevisaoSubmissaoResponse::from).toList();
     }

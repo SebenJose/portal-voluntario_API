@@ -1,6 +1,7 @@
 package portal_voluntario.service;
 
-import org.springframework.beans.factory.annotation.Value;
+import portal_voluntario.config.properties.PortalProperties;
+
 import org.springframework.data.domain.PageRequest;
 import org.springframework.mail.MailException;
 import org.springframework.mail.SimpleMailMessage;
@@ -20,13 +21,12 @@ public class CancelamentoEmailService {
     private final String frontend;
 
     public CancelamentoEmailService(InscricaoRepository inscricoes, JavaMailSender mail,
-            PlatformTransactionManager manager, @Value("${app.mail.from}") String remetente,
-            @Value("${app.frontend-url}") String frontend) {
+            PlatformTransactionManager manager, PortalProperties properties) {
         this.inscricoes = inscricoes;
         this.mail = mail;
         this.transaction = new TransactionTemplate(manager);
-        this.remetente = remetente;
-        this.frontend = frontend.replaceAll("/+$", "");
+        this.remetente = properties.mail().from();
+        this.frontend = properties.frontendBase();
     }
 
     public void enviarPendentes() {

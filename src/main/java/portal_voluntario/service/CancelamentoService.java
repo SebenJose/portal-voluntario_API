@@ -1,10 +1,15 @@
 package portal_voluntario.service;
 
+import org.springframework.security.access.prepost.PreAuthorize;
+
+import portal_voluntario.exception.AcessoNegadoException;
+import portal_voluntario.exception.ApiException;
+import portal_voluntario.exception.RecursoNaoEncontradoException;
+import portal_voluntario.exception.RegraNegocioException;
+
 import java.time.OffsetDateTime;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 import portal_voluntario.api.dto.AvisosCancelamentoResponse;
 import portal_voluntario.api.dto.OportunidadeResponse;
 import portal_voluntario.domain.*;
@@ -14,18 +19,19 @@ import portal_voluntario.repository.*;
 public class CancelamentoService {
     private final OportunidadeRepository oportunidades;
     private final InscricaoRepository inscricoes;
-    private final UsuarioRepository usuarios;
+    private final UsuarioAtual usuarioAtual;
 
-    public CancelamentoService(OportunidadeRepository oportunidades, InscricaoRepository inscricoes, UsuarioRepository usuarios) {
+    public CancelamentoService(OportunidadeRepository oportunidades, InscricaoRepository inscricoes, UsuarioAtual usuarioAtual) {
         this.oportunidades = oportunidades;
         this.inscricoes = inscricoes;
-        this.usuarios = usuarios;
+        this.usuarioAtual = usuarioAtual;
     }
 
+    @PreAuthorize("@autorizacao.gereOportunidade(#id, authentication)")
     @Transactional
     public OportunidadeResponse cancelar(Long id, String motivo, String email) {
         Oportunidade oportunidade = oportunidades.findByIdForUpdate(id).orElseThrow(this::naoEncontrada);
-        Usuario responsavel = validarGestor(oportunidade, email);
+        Usuario responsavel = usuarioAtual.obter(email);
         if (oportunidade.isCancelada()) throw conflito("Esta atividade já foi cancelada");
         if (!oportunidade.getDataInicio().isAfter(OffsetDateTime.now())) {
             throw conflito("Só é possível cancelar atividades que ainda não começaram");
@@ -36,17 +42,17 @@ public class CancelamentoService {
         return OportunidadeResponse.from(oportunidade, inscricoes.countByOportunidadeId(id));
     }
 
+    @PreAuthorize("@autorizacao.gereOportunidade(#id, authentication)")
     @Transactional(readOnly = true)
     public AvisosCancelamentoResponse avisos(Long id, String email) {
         Oportunidade oportunidade = oportunidades.findById(id).orElseThrow(this::naoEncontrada);
-        validarGestor(oportunidade, email);
         return resumo(id);
     }
 
+    @PreAuthorize("@autorizacao.gereOportunidade(#id, authentication)")
     @Transactional
     public AvisosCancelamentoResponse reenviarFalhos(Long id, String email) {
         Oportunidade oportunidade = oportunidades.findByIdForUpdate(id).orElseThrow(this::naoEncontrada);
-        validarGestor(oportunidade, email);
         if (!oportunidade.isCancelada()) throw conflito("Esta atividade não está cancelada");
         inscricoes.findAllByOportunidadeIdOrderByDataInscricaoAsc(id).stream()
                 .filter(inscricao -> inscricao.getStatusAvisoCancelamento() == StatusEnvioEmail.FALHOU)
@@ -60,15 +66,6 @@ public class CancelamentoService {
                 inscricoes.countByOportunidadeIdAndStatusAvisoCancelamento(id, StatusEnvioEmail.ENVIADO),
                 inscricoes.countByOportunidadeIdAndStatusAvisoCancelamento(id, StatusEnvioEmail.FALHOU));
     }
-
-    private Usuario validarGestor(Oportunidade oportunidade, String email) {
-        Usuario usuario = usuarios.findByEmailIgnoreCase(email).orElseThrow(this::naoEncontrada);
-        if (usuario.getRole() != Role.ADMINISTRADOR
-                && (usuario.getRole() != Role.ORGANIZADOR || !oportunidade.getOrganizador().getId().equals(usuario.getId()))) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Você não organiza esta oportunidade");
-        }
-        return usuario;
-    }
-    private ResponseStatusException naoEncontrada() { return new ResponseStatusException(HttpStatus.NOT_FOUND, "Oportunidade não encontrada"); }
-    private ResponseStatusException conflito(String motivo) { return new ResponseStatusException(HttpStatus.CONFLICT, motivo); }
+    private ApiException naoEncontrada() { return new RecursoNaoEncontradoException("Oportunidade não encontrada"); }
+    private ApiException conflito(String motivo) { return new RegraNegocioException(motivo); }
 }

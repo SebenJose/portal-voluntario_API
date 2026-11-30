@@ -1,5 +1,13 @@
 package portal_voluntario.repository;
 
+import portal_voluntario.repository.projection.TotalPorOportunidade;
+
+import org.springframework.data.repository.query.Param;
+
+import java.util.Collection;
+
+import org.springframework.data.jpa.repository.EntityGraph;
+
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -26,9 +34,18 @@ public interface InscricaoRepository extends JpaRepository<Inscricao, Long> {
 
     long countByOportunidadeId(Long oportunidadeId);
 
+    @Query("""
+            select i.oportunidade.id as oportunidadeId, count(i) as total from Inscricao i
+            where i.oportunidade.id in :ids group by i.oportunidade.id
+            """)
+    List<TotalPorOportunidade> contarPorOportunidades(@Param("ids") Collection<Long> ids);
+
+    @EntityGraph(attributePaths = {"usuario", "oportunidade"})
     List<Inscricao> findAllByUsuarioEmailIgnoreCaseOrderByDataInscricaoDesc(String email);
 
+    @EntityGraph(attributePaths = {"usuario", "oportunidade"})
     List<Inscricao> findAllByOportunidadeIdOrderByDataInscricaoAsc(Long oportunidadeId);
+    @EntityGraph(attributePaths = {"usuario", "oportunidade"})
     List<Inscricao> findAllByOportunidadeIdAndStatusParticipacaoOrderByDataInscricaoAsc(
             Long oportunidadeId, StatusParticipacao statusParticipacao);
 

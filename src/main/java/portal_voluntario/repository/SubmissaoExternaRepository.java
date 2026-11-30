@@ -1,5 +1,11 @@
 package portal_voluntario.repository;
 
+import org.springframework.data.domain.Pageable;
+
+import org.springframework.data.domain.Page;
+
+import org.springframework.data.jpa.repository.EntityGraph;
+
 import java.util.List;
 import java.util.Optional;
 import jakarta.persistence.LockModeType;
@@ -23,7 +29,13 @@ public interface SubmissaoExternaRepository extends JpaRepository<SubmissaoExter
     @Query("select s from SubmissaoExterna s where s.id = :id")
     Optional<SubmissaoExterna> findByIdForUpdate(Long id);
     boolean existsByDocumentoId(java.util.UUID documentoId);
+    @EntityGraph(attributePaths = {"usuario", "grupoHoras", "documento"})
+    List<SubmissaoExterna> findAllByOrderByIdDesc();
+    @EntityGraph(attributePaths = {"usuario", "grupoHoras", "documento"})
+    Page<SubmissaoExterna> findAllBy(Pageable pageable);
+    @EntityGraph(attributePaths = {"usuario", "grupoHoras", "documento"})
     List<SubmissaoExterna> findAllByUsuarioEmailIgnoreCaseOrderByIdDesc(String email);
+    @EntityGraph(attributePaths = {"usuario", "grupoHoras", "documento"})
     List<SubmissaoExterna> findAllByUsuarioEmailIgnoreCaseAndDataRealizacaoBetweenOrderByIdDesc(
             String email, java.time.LocalDate de, java.time.LocalDate ate);
 }
