@@ -84,6 +84,14 @@ Logins em dispositivos diferentes têm sessões independentes.
 O **logout encerra a conta em todos os dispositivos** (decisão de projeto): apaga
 todas as sessões e incrementa a versão da credencial.
 
+**No frontend**, o servidor do Next.js guarda o refresh token da API junto da sessão
+(o navegador recebe apenas o cookie `portal_session`, sem nenhum JWT). Quando faltar
+menos de 60 s para o access token expirar, a sessão é renovada automaticamente via
+`/auth/refresh` antes da chamada à API; requisições simultâneas compartilham uma única
+renovação, evitando que a detecção de reuso derrube a sessão. Assim a sessão do
+navegador dura até 8 h, mesmo com access tokens de 60 min. Se a API recusar o refresh,
+a sessão local é encerrada e a pessoa volta para o login.
+
 O cookie `refreshToken` é `HttpOnly` (inacessível ao JavaScript), `SameSite=Strict`,
 restrito ao caminho `/api/v1/auth` e `Secure` fora do perfil `dev`
 (`REFRESH_COOKIE_SECURE`). A validade padrão é de 7 dias (`JWT_REFRESH_EXPIRATION_DAYS`).

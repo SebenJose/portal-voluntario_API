@@ -129,6 +129,70 @@ test("corpo de requisição respeita limites de tamanho e tipo", async () => {
   await assert.rejects(readAuthJson(request("/api/auth/login", {}, undefined, { "Content-Type": "text/plain" })), (error: unknown) => error instanceof RequestSecurityError && error.status === 415);
 });
 
+function apiLogin(accessToken: string, refreshToken: string, accessSeconds = 3600) {
+  return new Response(JSON.stringify({
+    accessToken, tokenType: "Bearer", expiresAt: new Date(Date.now() + accessSeconds * 1000).toISOString(),
+    usuario: { id: 42, nome: "Pessoa", email: user.email, role: "ESTUDANTE" },
+  }), { status: 200, headers: [["Content-Type", "application/json"],
+    ["Set-Cookie", `refreshToken=${refreshToken}; Path=/api/v1/auth; Max-Age=604800; HttpOnly; SameSite=Strict`]] });
+}
+
+test("login guarda o refresh token da API só no servidor e a sessão não termina junto com o access token", async () => {
+  globalThis.fetch = async () => apiLogin("access-curto", "refresh-1", 120);
+  try {
+    const result = await login(request("/api/auth/login", { email: user.email, password: "password123" }));
+    assert.equal(result.status, 200);
+    const cookie = /portal_session=([^;]+)/u.exec(result.headers.get("set-cookie") ?? "")?.[1];
+    assert.ok(cookie);
+    assert.equal((result.headers.get("set-cookie") ?? "").includes("refresh-1"), false);
+    const stored = await getApiSession(cookie);
+    assert.equal(stored?.refreshToken, "refresh-1");
+    assert.ok((stored?.expiresAt ?? 0) - Math.floor(Date.now() / 1000) > 3600, "sessão dura mais que o access token");
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("access token prestes a expirar é renovado uma única vez mesmo com requisições simultâneas", async () => {
+  const session = await createSessionToken(user, "access-antigo", new Date(Date.now() + 30000).toISOString(),
+    { value: "refresh-antigo", expiresAt: new Date(Date.now() + 604800000) });
+  const calls: { url: string; cookie: string | null }[] = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), cookie: new Headers(init?.headers).get("cookie") });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return apiLogin("access-novo", "refresh-novo");
+  };
+  try {
+    const [first, second] = await Promise.all([getApiSession(session.token), getApiSession(session.token)]);
+    assert.equal(calls.length, 1);
+    assert.match(calls[0].url, /\/auth\/refresh$/u);
+    assert.equal(calls[0].cookie, "refreshToken=refresh-antigo");
+    assert.equal(first?.accessToken, "access-novo");
+    assert.equal(second?.accessToken, "access-novo");
+    const stored = await getApiSession(session.token);
+    assert.equal(stored?.refreshToken, "refresh-novo");
+    assert.equal(calls.length, 1, "token renovado não dispara nova renovação");
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("refresh recusado pela API encerra a sessão local", async () => {
+  const session = await createSessionToken(user, "access-velho", new Date(Date.now() + 10000).toISOString(),
+    { value: "refresh-roubado", expiresAt: new Date(Date.now() + 604800000) });
+  globalThis.fetch = async () => Response.json({ status: 401, detail: "Sessão encerrada por segurança." }, { status: 401 });
+  try {
+    assert.equal(await getApiSession(session.token), null);
+    assert.equal(await verifySessionToken(session.token), null);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("access token válido não chama a API de renovação", async () => {
+  const session = await createSessionToken(user, "access-valido", expiry(), { value: "refresh-x", expiresAt: new Date(Date.now() + 604800000) });
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; return new Response(null, { status: 500 }); };
+  try {
+    assert.equal((await getApiSession(session.token))?.accessToken, "access-valido");
+    assert.equal(calls, 0);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
 test("logout revoga a sessão, avisa a API e expira o cookie", async () => {
   const session = await createSessionToken(user, "token-logout", expiry());
   const calls: { url: string; authorization: string | null }[] = [];
