@@ -5,7 +5,14 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableDefault;
+import org.springframework.data.web.PagedModel;
+import org.springframework.data.domain.Sort;
+import portal_voluntario.event.RecursoCriadoEvent;
 import org.springframework.web.bind.annotation.RequestParam;
 import portal_voluntario.domain.CategoriaEixo;
 import java.util.List;
@@ -29,9 +36,11 @@ import portal_voluntario.service.OportunidadeService;
 public class OportunidadeController {
 
     private final OportunidadeService oportunidadeService;
+    private final ApplicationEventPublisher publisher;
 
-    public OportunidadeController(OportunidadeService oportunidadeService) {
+    public OportunidadeController(OportunidadeService oportunidadeService, ApplicationEventPublisher publisher) {
         this.oportunidadeService = oportunidadeService;
+        this.publisher = publisher;
     }
 
     @GetMapping
@@ -43,6 +52,19 @@ public class OportunidadeController {
             @RequestParam(required = false) CategoriaEixo categoriaEixo,
             @RequestParam(required = false) Long organizadorId) {
         return oportunidadeService.listar(busca, categoriaEixo, organizadorId);
+    }
+
+    @GetMapping("/paginado")
+    @Operation(summary = "Consultar catálogo paginado",
+            description = "Público. Mesmos filtros do catálogo, com paginação: `page` (a partir de 0), `size` "
+                    + "(padrão 10, máximo 100) e `sort` (padrão dataInicio,id). Ex.: /paginado?page=0&size=5&categoriaEixo=ENSINO")
+    @SecurityRequirements
+    public PagedModel<OportunidadeResponse> listarPaginado(
+            @RequestParam(required = false) String busca,
+            @RequestParam(required = false) CategoriaEixo categoriaEixo,
+            @RequestParam(required = false) Long organizadorId,
+            @PageableDefault(size = 10, sort = {"dataInicio", "id"}, direction = Sort.Direction.ASC) Pageable pageable) {
+        return new PagedModel<>(oportunidadeService.listar(busca, categoriaEixo, organizadorId, pageable));
     }
 
     @GetMapping("/{id}")
@@ -63,8 +85,11 @@ public class OportunidadeController {
     @ApiResponse(responseCode = "201", description = "Operação concluída")
     public OportunidadeResponse criar(
             @Valid @RequestBody OportunidadeRequest request,
-            Authentication authentication) {
-        return oportunidadeService.criar(request, authentication);
+            Authentication authentication,
+            HttpServletResponse response) {
+        OportunidadeResponse criada = oportunidadeService.criar(request, authentication);
+        publisher.publishEvent(new RecursoCriadoEvent(response, criada.id()));
+        return criada;
     }
 
     @PutMapping("/{id}")

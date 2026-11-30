@@ -69,8 +69,11 @@ class RevisoesSubmissoesApiTests {
     }
 
     @Test void decisaoGravaAutoriaDataJustificativaEEstadoAnterior() throws Exception {
+        // Campos de autoria vindos do cliente não existem no contrato: são recusados, nunca gravados.
         String payload = decisao("APROVADA", 0).replace("}", ",\"responsavelNome\":\"Impostor\",\"responsavelId\":" + outroAdmin.getId() + "}");
         mvc.perform(patch(rota()).with(auth(admin)).contentType(MediaType.APPLICATION_JSON).content(payload))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.erros[0].campo").value("responsavelNome"));
+        mvc.perform(patch(rota()).with(auth(admin)).contentType(MediaType.APPLICATION_JSON).content(decisao("APROVADA", 0)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.versaoRevisao").value(1));
         mvc.perform(get(rota() + "/revisoes").with(auth(admin)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))

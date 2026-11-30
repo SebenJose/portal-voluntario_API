@@ -1,5 +1,11 @@
 package portal_voluntario.api;
 
+import org.springframework.data.web.PagedModel;
+
+import org.springframework.data.web.PageableDefault;
+
+import org.springframework.data.domain.Pageable;
+
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -49,6 +55,13 @@ public class AdminController {
     @Operation(summary = "Listar usuários",
             description = "ADMINISTRADOR. Inclui contas ativas e inativas, preservando o histórico.")
     public List<UsuarioResponse> listar() { return usuarios.listar(); }
+
+    @GetMapping("/paginado")
+    @Operation(summary = "Listar usuários paginado",
+            description = "ADMINISTRADOR. Parâmetros `page` (a partir de 0), `size` (padrão 20, máximo 100). Ordena por nome e ID.")
+    public PagedModel<UsuarioResponse> listarPaginado(@PageableDefault(size = 20) Pageable pageable) {
+        return new PagedModel<>(usuarios.listar(pageable));
+    }
 
     @PatchMapping("/{id}/ativacao")
     @Operation(summary = "Ativar ou desativar usuário",

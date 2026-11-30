@@ -1,5 +1,11 @@
 package portal_voluntario.api;
 
+import org.springframework.data.web.PagedModel;
+
+import org.springframework.data.web.PageableDefault;
+
+import org.springframework.data.domain.Pageable;
+
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -60,6 +66,13 @@ public class SubmissaoExternaController {
             description = "ADMINISTRADOR. Retorna a versão atual necessária para realizar uma avaliação.")
     public List<SubmissaoExternaResponse> listarTodas() {
         return submissaoService.listarTodas();
+    }
+
+    @GetMapping("/admin/submissoes-externas/paginado")
+    @Operation(summary = "Listar comprovantes para avaliação (paginado)",
+            description = "ADMINISTRADOR. Parâmetros `page` (a partir de 0) e `size` (padrão 20, máximo 100). Mais recentes primeiro.")
+    public PagedModel<SubmissaoExternaResponse> listarPaginado(@PageableDefault(size = 20) Pageable pageable) {
+        return new PagedModel<>(submissaoService.listarPaginado(pageable));
     }
 
     @PatchMapping("/admin/submissoes-externas/{id}")

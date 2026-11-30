@@ -6,7 +6,10 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 
+import jakarta.servlet.http.HttpServletResponse;
 import java.nio.charset.StandardCharsets;
+import org.springframework.context.ApplicationEventPublisher;
+import portal_voluntario.event.RecursoCriadoEvent;
 import java.util.UUID;
 import org.springframework.http.*;
 import org.springframework.security.core.Authentication;
@@ -20,7 +23,11 @@ import portal_voluntario.service.DocumentoService;
 @RequestMapping("/api/v1/documentos")
 public class DocumentoController {
     private final DocumentoService service;
-    public DocumentoController(DocumentoService service) { this.service = service; }
+    private final ApplicationEventPublisher publisher;
+    public DocumentoController(DocumentoService service, ApplicationEventPublisher publisher) {
+        this.service = service;
+        this.publisher = publisher;
+    }
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
@@ -29,8 +36,11 @@ public class DocumentoController {
     @ApiResponse(responseCode = "409", ref = "#/components/responses/Conflito")
     @ApiResponse(responseCode = "413", ref = "#/components/responses/LimiteUpload")
     @ApiResponse(responseCode = "201", description = "Operação concluída")
-    public DocumentoResponse enviar(@RequestParam("arquivo") MultipartFile arquivo, Authentication auth) {
-        return DocumentoResponse.from(service.salvar(arquivo, auth.getName()));
+    public DocumentoResponse enviar(@RequestParam("arquivo") MultipartFile arquivo, Authentication auth,
+            HttpServletResponse response) {
+        DocumentoResponse documento = DocumentoResponse.from(service.salvar(arquivo, auth.getName()));
+        publisher.publishEvent(new RecursoCriadoEvent(response, documento.id()));
+        return documento;
     }
     @GetMapping("/{id}")
     @ApiResponse(responseCode = "200", description = "Arquivo privado no formato original", content = {
