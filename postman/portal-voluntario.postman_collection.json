@@ -152,7 +152,8 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status 400', () => pm.response.to.have.status(400));"
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Lista os erros por campo', () => pm.expect(pm.response.json().erros.map(e => e.campo)).to.include('email'));"
                 ]
               }
             }
@@ -246,6 +247,53 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('Status 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login com atributo desconhecido",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{novoEmail}}\",\n  \"senha\": \"{{novaSenha}}\",\n  \"perfil\": \"ADMINISTRADOR\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));",
+                  "const corpo = pm.response.json();",
+                  "pm.test('Indica o atributo desconhecido', () => pm.expect(corpo.erros[0].campo).to.eql('perfil'));"
                 ]
               }
             }
@@ -585,6 +633,54 @@
           ]
         },
         {
+          "name": "Listar oportunidades paginado",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/oportunidades/paginado?page=0&size=2&sort=titulo,asc",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "oportunidades",
+                "paginado"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "2"
+                },
+                {
+                  "key": "sort",
+                  "value": "titulo,asc"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const corpo = pm.response.json();",
+                  "pm.test('Respeita o tamanho da página', () => pm.expect(corpo.content.length).to.be.at.most(2));",
+                  "pm.test('Informa metadados da paginação', () => { pm.expect(corpo.page.size).to.eql(2); pm.expect(corpo.page.number).to.eql(0); pm.expect(corpo.page.totalElements).to.be.a('number'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Filtro com eixo inválido",
           "request": {
             "auth": {
@@ -795,7 +891,8 @@
                   "pm.test('Status 201', () => pm.response.to.have.status(201));",
                   "const corpo = pm.response.json();",
                   "pm.test('Publicada sem inscritos', () => { pm.expect(corpo.totalInscritos).to.eql(0); pm.expect(corpo.canceladaEm).to.be.null; });",
-                  "pm.collectionVariables.set('oportunidadeId', corpo.id);"
+                  "pm.collectionVariables.set('oportunidadeId', corpo.id);",
+                  "pm.test('Header Location aponta para o recurso criado', () => pm.expect(pm.response.headers.get('Location')).to.match(new RegExp('/oportunidades/' + pm.response.json().id + '$')));"
                 ]
               }
             }
@@ -3662,6 +3759,148 @@
                   "const corpo = pm.response.json();",
                   "pm.test('Retorna token Bearer', () => pm.expect(corpo.tokenType).to.eql('Bearer'));",
                   "pm.collectionVariables.set('tokenEstudante', corpo.accessToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Renovar token com refresh token (cookie)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "refresh"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const corpo = pm.response.json();",
+                  "pm.test('Retorna novo access token', () => pm.expect(corpo.accessToken).to.be.a('string').and.not.eql(pm.collectionVariables.get('tokenEstudante')));",
+                  "pm.test('Rotaciona o cookie HttpOnly', () => pm.expect(pm.response.headers.get('Set-Cookie')).to.include('refreshToken=').and.include('HttpOnly'));",
+                  "pm.collectionVariables.set('tokenEstudante', corpo.accessToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Logout do estudante",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenEstudante}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "logout"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 204', () => pm.response.to.have.status(204));",
+                  "pm.test('Apaga o cookie do refresh token', () => pm.expect(pm.response.headers.get('Set-Cookie')).to.include('Max-Age=0'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Token após logout é recusado",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenEstudante}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/conta",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "conta"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Refresh após logout é recusado",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "refresh"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 401', () => pm.response.to.have.status(401));"
                 ]
               }
             }

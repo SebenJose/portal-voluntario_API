@@ -60,8 +60,9 @@ curl --output /tmp/portal-openapi.json http://localhost:8080/v3/api-docs
 
 ## Configuração
 
-`API_DOCS_ENABLED` é `true` por padrão. Para desabilitar a especificação e a
-interface, configure `API_DOCS_ENABLED=false` no ambiente que inicia a API.
+`API_DOCS_ENABLED` é `true` no perfil `dev` e `false` nos demais, para não expor o
+mapa da API em produção. Para mudar, configure `API_DOCS_ENABLED=true` ou `false` no
+ambiente que inicia a API.
 Também é possível definir as duas propriedades no arquivo local:
 
 ```properties

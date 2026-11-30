@@ -3,6 +3,16 @@
 API REST para cadastro de oportunidades, inscrições, presença e validação de
 atividades voluntárias.
 
+## Tecnologias
+
+- **API**: Java 21, Spring Boot 4.1 (Web MVC, Data JPA, Validation, Mail, Actuator),
+  Spring Security com OAuth2 Resource Server (JWT HS256) e segurança de método
+  (`@PreAuthorize`), PostgreSQL 16, Flyway, springdoc OpenAPI/Swagger UI e Apache
+  PDFBox (certificados em PDF).
+- **Testes**: JUnit 5, MockMvc, Spring Security Test, H2, Testcontainers (PostgreSQL
+  real para as migrações) e coleção Postman/Newman.
+- **Frontend** (pasta `frontend/`): Next.js 16, React 19, TypeScript, Tailwind CSS 4 e Zod.
+
 ## Requisitos
 
 - Java 21
@@ -26,19 +36,126 @@ O perfil `dev` usa dados de demonstração e a senha compartilhada `password`.
 As credenciais padrão do banco são destinadas somente ao ambiente local e
 podem ser substituídas por variáveis de ambiente.
 
+### Usuários iniciais (perfil `dev`)
+
+Todos usam a senha `password`:
+
+| Perfil | E-mail |
+|---|---|
+| ADMINISTRADOR | `admin@example.invalid` |
+| ORGANIZADOR | `marina.organizadora@example.invalid`, `rafael.organizador@example.invalid` |
+| ESTUDANTE | `ana.souza@example.invalid`, `bruno.lima@example.invalid`, `carla.mendes@example.invalid` |
+
+Fora do perfil `dev`, o primeiro administrador é criado pelas variáveis
+`BOOTSTRAP_ADMIN_*` (veja [Primeiro administrador](#primeiro-administrador)).
+
 Em outros ambientes, configure pelo menos `JWT_SECRET` com 32 bytes ou mais,
 as variáveis `DB_URL`, `DB_USERNAME` e `DB_PASSWORD`, e, quando necessário, as
-variáveis `MAIL_*` e `FRONTEND_URL`.
+variáveis `MAIL_*` e `FRONTEND_URL`. Fora do perfil `dev` não há senha padrão de
+banco: sem `DB_PASSWORD` a API não inicia. As configurações são lidas por
+`@ConfigurationProperties` validados (`JwtProperties`, `PortalProperties`), então
+valores ausentes ou inválidos impedem a inicialização com uma mensagem clara.
+
+O health check fica em `GET /actuator/health` (público, sem detalhes), com probes
+`/actuator/health/liveness` e `/actuator/health/readiness`.
+
+## Segurança e autenticação
+
+A API é **stateless** e funciona como **OAuth2 Resource Server** com **JWT**
+assinado em HS256 (`JWT_SECRET`). Senhas são armazenadas com **BCrypt**. O `sub`
+do token é o **id** do usuário: o e-mail não circula dentro do JWT (cujo payload
+é apenas Base64).
+
+### Fluxo de tokens
+
+| Etapa | Rota | O que acontece |
+|---|---|---|
+| Login | `POST /auth/login` | Retorna `accessToken` no corpo (válido por `JWT_EXPIRATION_MINUTES`, padrão 60) e grava o **refresh token** no cookie `refreshToken` |
+| Uso | qualquer rota protegida | Envie `Authorization: Bearer <accessToken>` |
+| Renovação | `POST /auth/refresh` | Lê o cookie `refreshToken` e devolve um novo `accessToken`; o refresh token é trocado a cada uso (rotação) |
+| Logout | `POST /auth/logout` | Identifica a conta pelo Bearer **ou** pelo cookie, invalida todos os tokens emitidos e apaga o cookie (sempre 204) |
+
+Cada login cria uma **sessão** (tabela `sessoes_refresh`, que guarda só o `jti` do
+refresh token, nunca o token). Na renovação a sessão é apagada e outra é criada.
+Se um refresh token **já trocado** for apresentado de novo, isso indica roubo:
+a API encerra **todas** as sessões e access tokens da conta e responde 401.
+Logins em dispositivos diferentes têm sessões independentes.
+
+O **logout encerra a conta em todos os dispositivos** (decisão de projeto): apaga
+todas as sessões e incrementa a versão da credencial.
+
+O cookie `refreshToken` é `HttpOnly` (inacessível ao JavaScript), `SameSite=Strict`,
+restrito ao caminho `/api/v1/auth` e `Secure` fora do perfil `dev`
+(`REFRESH_COOKIE_SECURE`). A validade padrão é de 7 dias (`JWT_REFRESH_EXPIRATION_DAYS`).
+Cada token carrega a claim `tipo` (`access`/`refresh`): um refresh token não é
+aceito como Bearer e um access token não é aceito em `/auth/refresh`.
+
+Os tokens também carregam a `versao` da credencial da conta. Logout, troca ou
+redefinição de senha e desativação da conta incrementam essa versão, o que invalida
+imediatamente todos os access e refresh tokens anteriores.
+
+### Perfis de acesso
+
+O papel vem da claim `roles` do JWT e é convertido em `ROLE_<PERFIL>`:
+
+| Perfil | Permissões principais |
+|---|---|
+| Público | Cadastro, login, refresh, logout, recuperação de senha, catálogo de oportunidades, grupos de regulamento e verificação de certificados |
+| `ESTUDANTE` | Inscrever-se e cancelar inscrição, enviar comprovantes e submissões externas, painel de horas, certificados próprios |
+| `ORGANIZADOR` | Publicar/editar/cancelar oportunidades próprias, listar inscritos, registrar presença, emitir, revogar e retificar certificados |
+| `ADMINISTRADOR` | Tudo do organizador para qualquer atividade, gestão de usuários, regulamento, homologação de submissões e relatórios |
+
+Sem token, rotas protegidas retornam **401**; com perfil insuficiente, **403**.
+As regras **por perfil e rota** ficam em `security/SecurityConfig.java`. As regras
+**por dono do recurso** usam segurança de método nos services:
+
+```java
+@PreAuthorize("@autorizacao.gereOportunidade(#oportunidadeId, authentication)")
+public List<CertificadoGestaoResponse> emitir(Long oportunidadeId, ...)
+```
+
+O bean `Autorizacao` libera o ADMINISTRADOR e o ORGANIZADOR responsável pela
+atividade (edição, inscritos, presença, certificados, cancelamento e exportação).
+
+### Proteção contra força bruta
+
+| Proteção | Padrão | Variável |
+|---|---|---|
+| Requisições por minuto, por IP, em `POST /auth/login`, `/registrar`, `/refresh`, `/recuperar-senha` e `/redefinir-senha` | 60 | `RATE_LIMIT_AUTH_PER_MINUTE` |
+| Falhas seguidas de login que bloqueiam a conta (mesmo vindas de IPs diferentes) | 5 | `RATE_LIMIT_LOGIN_MAX_FAILURES` |
+| Duração do bloqueio da conta (minutos) | 15 | `RATE_LIMIT_LOGIN_LOCK_MINUTES` |
+
+Ao exceder, a API responde **429** com `Retry-After`. Os contadores ficam em memória
+(uma instância). Como o frontend Next.js chama a API pelo servidor, todas as pessoas
+usuárias compartilham o IP dele: ajuste o limite por IP ao volume esperado ou aplique-o
+no proxy reverso (com `server.forward-headers-strategy=native` a API usa o IP real).
+
+### Alternando para HTTP Basic (profile `basic`)
+
+Para testes manuais rápidos, a autenticação pode ser trocada por **HTTP Basic**,
+mantendo os mesmos usuários do banco e as mesmas permissões (uso em desenvolvimento):
+
+```bash
+./mvnw spring-boot:run -Dspring-boot.run.profiles=dev,basic
+curl -u admin@example.invalid:password http://localhost:8080/api/v1/conta
+```
+
+### CORS
+
+Somente a origem `FRONTEND_URL` (padrão `http://localhost:3000`) é aceita em
+`/api/**`, com credenciais habilitadas para o envio do cookie de refresh e o header
+`Location` exposto.
 
 ## Principais rotas
 
 A API usa o prefixo `/api/v1`.
 
 - `POST /auth/registrar` e `POST /auth/login`
+- `POST /auth/refresh` e `POST /auth/logout`
 - `POST /auth/recuperar-senha` e `POST /auth/redefinir-senha`
 - `GET /conta` e `PATCH /conta/senha`
 - `GET /admin/usuarios`, `POST /admin/usuarios` e `PATCH /admin/usuarios/{id}/ativacao`
-- `GET /oportunidades` e `POST /oportunidades`
+- `GET /oportunidades`, `GET /oportunidades/paginado` e `POST /oportunidades`
 - `POST /oportunidades/{id}/cancelamento`
 - `GET /oportunidades/{id}/cancelamento/avisos` e `POST /oportunidades/{id}/cancelamento/avisos`
 - `POST /oportunidades/{id}/inscricoes`
@@ -69,7 +186,8 @@ e cole em **Authorize**, sem o prefixo `Bearer`. A interface informa permissões
 regras, corpos JSON e formatos dos arquivos; o token não é persistido ao recarregar.
 
 A especificação fica em `/v3/api-docs` (JSON) e `/v3/api-docs.yaml` (YAML).
-Configure `API_DOCS_ENABLED=false` para desabilitar a documentação e a interface.
+A documentação vem habilitada no perfil `dev` e **desabilitada nos demais** (para não
+expor o mapa da API em produção); use `API_DOCS_ENABLED=true` para habilitá-la.
 Consulte o [guia OpenAPI e Swagger](docs/openapi-e-swagger.md) para mais detalhes.
 
 ## Banco de dados
@@ -87,6 +205,48 @@ O Flyway aplica as migrações em `src/main/resources/db/migration`. O perfil
 
 Exemplo: `/api/v1/oportunidades?busca=curso&categoriaEixo=ENSINO`.
 Sem filtros, retorna todas as oportunidades, ordenadas por início e ID.
+
+### Paginação
+
+As listagens administrativas também têm versão paginada:
+`GET /api/v1/admin/usuarios/paginado` e `GET /api/v1/admin/submissoes-externas/paginado`.
+
+`GET /api/v1/oportunidades/paginado` aceita os mesmos filtros e mais `page`
+(a partir de 0), `size` (padrão 10, máximo 100) e `sort` (`id`, `titulo`,
+`dataInicio`, `dataFim` ou `vagas`, com `,asc`/`,desc`). Exemplo:
+`/api/v1/oportunidades/paginado?page=0&size=5&sort=titulo,asc&categoriaEixo=ENSINO`.
+
+```json
+{ "content": [ ... ], "page": { "size": 5, "number": 0, "totalElements": 12, "totalPages": 3 } }
+```
+
+### Criação de recursos
+
+`POST /oportunidades` e `POST /documentos` respondem **201** com o header
+`Location` apontando para o recurso criado. O header é preenchido por um evento
+de aplicação (`RecursoCriadoEvent` + `RecursoCriadoListener`).
+
+### Tratamento de erros
+
+Os erros seguem o formato **Problem Details** (RFC 9457). O campo `detail` traz a
+mensagem para o usuário e, em erros de validação, `erros` lista o problema de cada
+campo para quem desenvolve:
+
+```json
+{ "status": 400, "detail": "Confira os campos informados",
+  "erros": [ { "campo": "email", "mensagem": "deve ser um endereço de e-mail bem formado" } ] }
+```
+
+Atributos que não existem no recurso são recusados com **400**
+(`"detail": "Atributo desconhecido: <nome>"`), assim como JSON malformado.
+O mesmo formato vale para os erros do próprio Spring (parâmetro com tipo inválido,
+405, 415, rota inexistente), para os 401/403 do Spring Security, para o 429 do
+limite de tentativas e para conflitos de unicidade no banco (409).
+
+Os services lançam **exceções de domínio** (`RecursoNaoEncontradoException`,
+`RegraNegocioException`, `RequisicaoInvalidaException`, `AcessoNegadoException`...)
+sem conhecer HTTP; o `ApiExceptionHandler` (que estende
+`ResponseEntityExceptionHandler`) converte cada uma no status adequado.
 
 `GET /api/v1/oportunidades/{id}/inscricoes?status=PRESENTE` filtra participantes
 por `INSCRITO`, `PRESENTE` ou `AUSENTE`. A consulta continua restrita ao
@@ -183,12 +343,14 @@ resultam em 100 computadas e 10 excedentes, preservando o histórico original.
 ./mvnw test
 ```
 
-Os 81 testes usam o perfil `test` com H2 em memória; não precisam de PostgreSQL,
-Docker, SMTP ou `JWT_SECRET`. A compilação tem alvo Java 21; esta etapa foi
+Os 116 testes usam o perfil `test` com H2 em memória e não precisam de SMTP ou
+`JWT_SECRET`. A exceção é `MigracoesPostgresTests`, que sobe um PostgreSQL 16 com
+**Testcontainers** (`@ServiceConnection`), aplica todas as migrações Flyway e valida o
+mapeamento JPA; sem Docker ele é ignorado automaticamente. A compilação tem alvo Java 21; esta etapa foi
 validada em JDK 26. O Mockito usa o gerador de subclasses nos testes, dispensando
 instrumentação dinâmica da JVM.
 
-Para executar a mesma suíte em PostgreSQL 16 temporário, aplicando as oito
+Para executar a suíte inteira em PostgreSQL 16 temporário, aplicando as
 migrações Flyway e validando o esquema com Hibernate:
 
 ```bash
@@ -228,6 +390,7 @@ Crie `application-local.properties` (ignorado pelo Git) na raiz da API:
 ```properties
 security.jwt.secret=SUBSTITUA_POR_UMA_CHAVE_ALEATORIA_COM_32_BYTES_OU_MAIS
 spring.docker.compose.enabled=false
+spring.datasource.password=portal_voluntario_dev
 ```
 
 Gere a chave com `openssl rand -base64 48`, inicie o PostgreSQL com
