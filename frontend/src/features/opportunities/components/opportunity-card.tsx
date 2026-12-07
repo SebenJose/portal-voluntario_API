@@ -11,6 +11,7 @@ import { activityCategoryStyles } from "@/lib/activity-categories";
 
 import type { Opportunity } from "@/features/opportunities/types";
 import { CancelEnrollmentButton } from "@/features/opportunities/components/cancel-enrollment-button";
+import { hasEnrollmentClosed } from "@/features/opportunities/lib/enrollment-window";
 
 type OpportunityCardProps = {
   opportunity: Opportunity;
@@ -32,6 +33,7 @@ export function OpportunityCard({
   cancellationError,
 }: OpportunityCardProps) {
   const isFull = opportunity.enrolled >= opportunity.vacancies;
+  const isClosed = hasEnrollmentClosed(opportunity);
 
   return (
     <motion.article
@@ -84,7 +86,11 @@ export function OpportunityCard({
         </CardContent>
 
         <CardFooter>
-          {opportunity.cancelledAt ? <p className="text-sm text-muted-foreground">{isRegistered ? "Inscrição preservada no histórico." : "Inscrições encerradas."}</p> : isRegistered ? (
+          {opportunity.cancelledAt ? <p className="text-sm text-muted-foreground">{isRegistered ? "Inscrição preservada no histórico." : "Inscrições encerradas."}</p> : isClosed ? (
+            <p className="text-sm text-muted-foreground">
+              {isRegistered ? "Atividade iniciada. A inscrição não pode mais ser cancelada." : "Inscrições encerradas: a atividade já começou."}
+            </p>
+          ) : isRegistered ? (
             <CancelEnrollmentButton error={cancellationError} isPending={isRegistering} onCancel={onCancel} title={opportunity.title} />
           ) : !canRegister && !isFull ? (
             <Button className="w-full" nativeButton={false} render={<Link href="/entrar?next=%2Foportunidades" />} variant="outline">

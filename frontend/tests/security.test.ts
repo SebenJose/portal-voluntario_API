@@ -41,6 +41,7 @@ import { cancelActivity, retryCancellationNotices } from "@/features/organizatio
 import { cancellationInputSchema } from "@/features/organizations/schemas/cancellation-schema";
 import { opportunitySchema } from "@/features/opportunities/schemas/opportunity-schema";
 import { getAgendaEntries, getNextSessions } from "@/features/opportunities/lib/agenda";
+import { hasEnrollmentClosed } from "@/features/opportunities/lib/enrollment-window";
 import { saveReview } from "@/features/admin/services/admin";
 import { getSubmissionReviews } from "@/features/certificates/services/reviews";
 import { participantsReportPath, downloadCsv } from "@/features/reports/services/reports";
@@ -323,7 +324,7 @@ test("cancelamento valida motivo e permite consultar o reenvio das falhas", asyn
 
 test("cancelamento mantém a inscrição no histórico e retira os encontros da agenda", () => {
   const base = { title: "Oficina", description: "Descrição", organization: "UTFPR", category: "Ensino", format: "Presencial",
-    location: "Campus", participationUrl: null, dateLabel: "18/10/2026", durationLabel: "2 horas", hours: 2, vacancies: 10, enrolled: 1,
+    location: "Campus", participationUrl: null, startsAt: "2026-10-18T13:00:00Z", dateLabel: "18/10/2026", durationLabel: "2 horas", hours: 2, vacancies: 10, enrolled: 1,
     sessions: [{ date: "2026-10-18", startsAt: "10:00", endsAt: "12:00" }] };
   const active = opportunitySchema.parse({ ...base, id: "1", cancelledAt: null, cancellationReason: null });
   const cancelled = opportunitySchema.parse({ ...base, id: "2", cancelledAt: "2026-10-16T10:00:00Z", cancellationReason: "Local indisponível" });
@@ -332,6 +333,13 @@ test("cancelamento mantém a inscrição no histórico e retira os encontros da 
   const entries = getAgendaEntries(registered);
   assert.deepEqual(entries.map(entry => entry.opportunity.id), ["1"]);
   assert.deepEqual(getNextSessions(entries, new Date("2026-10-16T10:00:00Z")).map(entry => entry.opportunity.id), ["1"]);
+});
+
+test("inscrição e cancelamento encerram no início da atividade, como na API", () => {
+  const opportunity = { startsAt: "2026-10-18T13:00:00Z" };
+  assert.equal(hasEnrollmentClosed(opportunity, new Date("2026-10-18T12:59:59Z")), false);
+  assert.equal(hasEnrollmentClosed(opportunity, new Date("2026-10-18T13:00:00Z")), true);
+  assert.equal(hasEnrollmentClosed(opportunity, new Date("2026-10-19T09:00:00Z")), true);
 });
 
 test("regulamento e decisões respeitam os limites do contrato Java", () => {

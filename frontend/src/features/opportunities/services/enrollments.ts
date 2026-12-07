@@ -33,6 +33,7 @@ export async function getOpportunityCatalog() {
         participationUrl: item.linkParticipacao, hours: item.cargaHoraria,
         vacancies: item.vagas, enrolled: item.totalInscritos,
         cancelledAt: item.canceladaEm, cancellationReason: item.motivoCancelamento,
+        startsAt: item.dataInicio,
         dateLabel: new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "medium" }).format(new Date(item.dataInicio)),
         durationLabel: `${item.cargaHoraria} horas`,
         sessions: [{ date: start.date, startsAt: start.time, endsAt: end.time, endDate: end.date }],
