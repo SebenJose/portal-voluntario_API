@@ -42,6 +42,7 @@ import { cancellationInputSchema } from "@/features/organizations/schemas/cancel
 import { opportunitySchema } from "@/features/opportunities/schemas/opportunity-schema";
 import { getAgendaEntries, getNextSessions } from "@/features/opportunities/lib/agenda";
 import { hasEnrollmentClosed } from "@/features/opportunities/lib/enrollment-window";
+import { formatRegistrationDate } from "@/features/organizations/lib/formatting";
 import { saveReview } from "@/features/admin/services/admin";
 import { getSubmissionReviews } from "@/features/certificates/services/reviews";
 import { participantsReportPath, downloadCsv } from "@/features/reports/services/reports";
@@ -340,6 +341,11 @@ test("inscrição e cancelamento encerram no início da atividade, como na API",
   assert.equal(hasEnrollmentClosed(opportunity, new Date("2026-10-18T12:59:59Z")), false);
   assert.equal(hasEnrollmentClosed(opportunity, new Date("2026-10-18T13:00:00Z")), true);
   assert.equal(hasEnrollmentClosed(opportunity, new Date("2026-10-19T09:00:00Z")), true);
+});
+
+test("data de inscrição aparece formatada no fuso de São Paulo", () => {
+  assert.equal(formatRegistrationDate("2026-12-07T19:07:24.760558Z"), "7 de dez. de 2026, 16:07");
+  assert.equal(formatRegistrationDate("data inválida"), "data inválida");
 });
 
 test("regulamento e decisões respeitam os limites do contrato Java", () => {

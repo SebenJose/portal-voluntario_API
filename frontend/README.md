@@ -110,12 +110,12 @@ pnpm typecheck
 pnpm build
 ```
 
-Os 48 testes isolados verificam integração de contratos, proteção de origem,
+Os 49 testes isolados verificam integração de contratos, proteção de origem,
 expiração/revogação da sessão, perfil administrador, regras de publicação,
 configuração dos limites, recuperação de acesso, revogação das sessões,
 modalidades dos eventos, upload/multipart com limites, arquivos privados,
 verificação pública, falhas de API, resultados parciais de presença, filtros de
 exportação, preservação dos arquivos CSV privados, retificação, conflitos,
 histórico de emissões, precisão das datas e encerramento das inscrições no
-início da atividade.
+início da atividade e formatação da data de inscrição.
 Dublês de rede existem somente nos testes, nunca na aplicação.
