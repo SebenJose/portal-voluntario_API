@@ -1,7 +1,14 @@
-# API Portal Voluntário
+# Portal Voluntário
 
-API REST para cadastro de oportunidades, inscrições, presença e validação de
-atividades voluntárias.
+Sistema web que centraliza as oportunidades de voluntariado e de atividades
+complementares da UTFPR nos eixos Ensino, Pesquisa e Extensão. Organizadores
+publicam atividades, registram a presença e emitem certificados em PDF com
+código de verificação; estudantes se inscrevem, acompanham a agenda e o banco de
+horas por eixo e enviam comprovantes de atividades externas; a administração
+gerencia contas, define o limite de horas de cada eixo e avalia os comprovantes.
+
+O repositório contém a **API REST** em Java/Spring Boot (raiz) e o **frontend**
+em Next.js (pasta `frontend/`), que consome a API.
 
 ## Tecnologias
 
@@ -17,24 +24,39 @@ atividades voluntárias.
 
 - Java 21
 - Docker e Docker Compose
+- Node.js 22.12 ou superior e pnpm (`corepack enable pnpm`), para o frontend
 
 ## Executar localmente
 
-Inicie o PostgreSQL:
+1. Inicie o PostgreSQL (detalhes em [Banco de dados](#banco-de-dados)):
 
-```bash
-docker compose up -d postgres
-```
+   ```bash
+   docker compose up -d postgres
+   ```
 
-Inicie a API com os dados fictícios de desenvolvimento:
+2. Inicie a API com os dados fictícios de desenvolvimento. Ela fica em
+   http://localhost:8080 e o Swagger em http://localhost:8080/swagger-ui.html:
 
-```bash
-./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
-```
+   ```bash
+   ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
+   ```
+
+3. Em outro terminal, configure e inicie o frontend:
+
+   ```bash
+   cd frontend
+   cp .env.example .env.local
+   openssl rand -base64 48   # cole o valor em SESSION_SECRET no .env.local
+   pnpm install
+   pnpm dev
+   ```
+
+4. Acesse http://localhost:3000 e entre com um dos
+   [usuários iniciais](#usuários-iniciais-perfil-dev).
 
 O perfil `dev` usa dados de demonstração e a senha compartilhada `password`.
-As credenciais padrão do banco são destinadas somente ao ambiente local e
-podem ser substituídas por variáveis de ambiente.
+Para rodar sem dados fictícios, veja
+[Execução integrada sem dados fictícios](#execução-integrada-sem-dados-fictícios).
 
 ### Usuários iniciais (perfil `dev`)
 
@@ -200,8 +222,29 @@ Consulte o [guia OpenAPI e Swagger](docs/openapi-e-swagger.md) para mais detalhe
 
 ## Banco de dados
 
-O Flyway aplica as migrações em `src/main/resources/db/migration`. O perfil
-`dev` também carrega os dados de `src/main/resources/db/mockdata`.
+O sistema usa **PostgreSQL 16**. Para desenvolvimento, o `compose.yaml` sobe um
+contêiner com volume persistente na porta 5432:
+
+```bash
+docker compose up -d postgres
+```
+
+| Configuração | Valor padrão (local) | Variável para trocar |
+|---|---|---|
+| URL | `jdbc:postgresql://localhost:5432/portal_voluntario` | `DB_URL` |
+| Usuário | `portal_voluntario` | `DB_USERNAME` |
+| Senha | `portal_voluntario_dev` (somente no perfil `dev`) | `DB_PASSWORD` |
+
+O contêiner usa os mesmos valores, que podem ser alterados com `POSTGRES_DB`,
+`POSTGRES_USER` e `POSTGRES_PASSWORD`. Fora do perfil `dev` não há senha
+padrão: sem `DB_PASSWORD` a API não inicia. Para usar outro PostgreSQL, crie o
+banco e o usuário e informe as três variáveis `DB_*`.
+
+Não é preciso criar tabelas manualmente. Ao iniciar, o **Flyway** aplica as
+migrações de `src/main/resources/db/migration` (V1 a V10) e o Hibernate apenas
+valida o mapeamento (`ddl-auto=validate`). O perfil `dev` também carrega os dados
+de demonstração de `src/main/resources/db/mockdata` (V900 a V902); os demais
+perfis começam com o banco vazio.
 
 ## Filtros de consulta
 
@@ -371,7 +414,7 @@ passaram também nesse modo; as entregas SMTP ainda são simuladas nos testes.
 
 ### Postman
 
-A coleção em `postman/` cobre os fluxos da proposta com 140 verificações
+A coleção em `postman/` cobre os fluxos da proposta com 85 requisições e 154 verificações
 automáticas. Para executá-la com Newman em PostgreSQL e Mailpit temporários:
 
 ```bash
