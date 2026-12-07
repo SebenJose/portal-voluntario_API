@@ -16,6 +16,7 @@ import { CertificateIssueCard } from "@/features/organizations/components/certif
 import { ActivityCancellationCard } from "@/features/organizations/components/activity-cancellation-card";
 import { ReportDownloadButton } from "@/features/reports/components/report-download-button";
 import { participantsReportPath } from "@/features/reports/services/reports";
+import { formatRegistrationDate } from "@/features/organizations/lib/formatting";
 
 import {
   getManagedActivities,
@@ -323,7 +324,7 @@ export function OrganizationManagementPage({ user }: OrganizationManagementPageP
                                 <p className="font-medium">{participant.name}</p>
                                 <p className="mt-1 text-xs text-muted-foreground">{participant.email}</p>
                               </th>
-                              <td className="px-3 py-4 text-muted-foreground">{participant.registeredAt}</td>
+                              <td className="px-3 py-4 text-muted-foreground"><time dateTime={participant.registeredAt}>{formatRegistrationDate(participant.registeredAt)}</time></td>
                               <td className="px-3 py-4"><Badge className={statusStyles[participant.status]} variant="outline">{participant.status}</Badge></td>
                               <td className="px-3 py-4">
                                 <div className="flex gap-2">
