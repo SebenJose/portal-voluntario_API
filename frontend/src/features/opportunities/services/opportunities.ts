@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { opportunitiesResponseSchema, registrationResponseSchema, type OpportunitiesResponse, type RegistrationResponse, cancellationResponseSchema, type CancellationResponse } from "@/features/opportunities/schemas/opportunity-schema";
 
 export type { OpportunitiesResponse, RegistrationResponse } from "@/features/opportunities/schemas/opportunity-schema";
@@ -7,6 +9,14 @@ export class OpportunitiesServiceError extends Error {
     super(message);
     this.name = "OpportunitiesServiceError";
   }
+}
+
+const errorBodySchema = z.object({ message: z.string().min(1) });
+
+// O adaptador do Next repassa o motivo informado pela API (ex.: inscrições encerradas) em `message`.
+async function errorMessage(response: Response, fallback: string): Promise<string> {
+  const parsed = errorBodySchema.safeParse(await response.json().catch(() => null));
+  return parsed.success ? parsed.data.message : fallback;
 }
 
 export async function getOpportunities(signal?: AbortSignal): Promise<OpportunitiesResponse> {
@@ -51,7 +61,7 @@ export async function registerForOpportunity(opportunityId: string): Promise<Reg
   }
 
   if (response.status === 409) {
-    throw new OpportunitiesServiceError("Você já está inscrito ou as vagas foram preenchidas.", 409);
+    throw new OpportunitiesServiceError(await errorMessage(response, "Não foi possível concluir a inscrição. Atualize a página."), 409);
   }
 
   if (!response.ok) {
@@ -80,6 +90,9 @@ export async function cancelOpportunityRegistration(opportunityId: string): Prom
   }
   if (response.status === 404) {
     throw new OpportunitiesServiceError("Esta inscrição não foi encontrada. Atualize a lista e tente novamente.", 404);
+  }
+  if (response.status === 409) {
+    throw new OpportunitiesServiceError(await errorMessage(response, "Esta inscrição não pode mais ser cancelada."), 409);
   }
   if (!response.ok) {
     throw new OpportunitiesServiceError("Não foi possível cancelar a inscrição. Tente novamente.", response.status);

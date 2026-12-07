@@ -19,6 +19,7 @@ export const opportunitySchema = z.object({
   format: z.enum(["Presencial", "Híbrido", "Online", "Não informado"]),
   location: z.string(),
   participationUrl: documentUrlSchema.nullable(),
+  startsAt: z.iso.datetime({ offset: true }),
   dateLabel: z.string(),
   durationLabel: z.string(),
   sessions: z.array(activitySessionSchema).min(1),
