@@ -20,6 +20,11 @@ em Next.js (pasta `frontend/`), que consome a API.
   real para as migrações) e coleção Postman/Newman.
 - **Frontend** (pasta `frontend/`): Next.js 16, React 19, TypeScript, Tailwind CSS 4 e Zod.
 
+## Documentação
+
+A documentação do projeto final (PDF) e os guias de cada funcionalidade ficam
+em [`docs/`](docs/README.md).
+
 ## Requisitos
 
 - Java 21
@@ -218,7 +223,7 @@ regras, corpos JSON e formatos dos arquivos; o token não é persistido ao recar
 A especificação fica em `/v3/api-docs` (JSON) e `/v3/api-docs.yaml` (YAML).
 A documentação vem habilitada no perfil `dev` e **desabilitada nos demais** (para não
 expor o mapa da API em produção); use `API_DOCS_ENABLED=true` para habilitá-la.
-Consulte o [guia OpenAPI e Swagger](docs/openapi-e-swagger.md) para mais detalhes.
+Consulte o [guia OpenAPI e Swagger](docs/api/openapi-e-swagger.md) para mais detalhes.
 
 ## Banco de dados
 
@@ -312,7 +317,7 @@ duas casas decimais. A edição usa o mesmo bloqueio das inscrições, não perm
 reduzir vagas abaixo do número de inscritos e recusa atividades já iniciadas.
 Somente o responsável ou um administrador pode editar uma oportunidade.
 
-O [cancelamento de atividades](docs/cancelamento-de-atividades.md) exige motivo
+O [cancelamento de atividades](docs/funcionalidades/cancelamento-de-atividades.md) exige motivo
 e início futuro, preserva as inscrições e enfileira avisos por e-mail. Atividades
 canceladas ficam identificadas no catálogo e no histórico e saem da agenda.
 O gestor acompanha os envios e pode reenviar apenas as falhas em `/organizacao`.
@@ -330,7 +335,7 @@ recebe, por exemplo, `{"limiteMaximoHoras": 100}`. As categorias também incluem
 preservando seu ID e as referências de atividades existentes. O limite deve
 ser positivo, ter até cinco dígitos inteiros e duas casas decimais.
 
-A [revisão de comprovantes](docs/revisao-de-comprovantes.md) recebe, por exemplo,
+A [revisão de comprovantes](docs/funcionalidades/revisao-de-comprovantes.md) recebe, por exemplo,
 `{"statusValidacao":"APROVADA","justificativa":"Comprovante conferido","versaoEsperada":0}`.
 Todos os campos são obrigatórios; a situação também aceita `REJEITADA`.
 Cada mudança preserva decisão anterior, responsável, data e justificativa no
@@ -367,14 +372,14 @@ JWTs antigos, emitidos antes da inclusão do campo `versao`, exigem novo login.
 
 ## Banco de horas
 
-O [fluxo de certificados e documentos](docs/certificados-e-documentos.md) inclui
+O [fluxo de certificados e documentos](docs/funcionalidades/certificados-e-documentos.md) inclui
 upload privado, emissão de PDF, consulta pública por código e revogação.
 Comprovantes aceitam PDF/PNG/JPEG de até 5 MB. Emissões internas exigem atividade
 encerrada e presença; reemissões preservam o código e não duplicam as horas.
 Avisos por e-mail são processados em uma fila persistida, com status consultável
 na gestão. Certificados revogados são preservados no histórico e excluídos do saldo.
 
-A [retificação de certificados](docs/retificacao-de-certificados.md) em
+A [retificação de certificados](docs/funcionalidades/retificacao-de-certificados.md) em
 `/organizacao` exige motivo e gera um código vinculado à emissão anterior. Permite
 corrigir dados, horas e eixo, atualizando o saldo sem duplicar a participação.
 O código anterior fica consultável como retificado; a gestão e o estudante
@@ -425,12 +430,12 @@ Consulte o [guia da coleção](postman/README.md) para importá-la no Postman.
 
 ## Frontend e próximos passos
 
-Os [relatórios e exportações](docs/relatorios-e-exportacao.md) estão disponíveis
+Os [relatórios e exportações](docs/funcionalidades/relatorios-e-exportacao.md) estão disponíveis
 na gestão de participantes e na administração do banco de horas. Os arquivos CSV
 respeitam as permissões, os filtros de participantes e os tetos do regulamento.
 
 O frontend Next.js fica em `frontend/`, no mesmo repositório da API, e utiliza a
-API Java. O [estado da implementação e mapa de integração](docs/estado-e-integracao.md)
+API Java. O [estado da implementação e mapa de integração](docs/validacao/estado-e-integracao.md)
 detalha o que está pronto, as diferenças de contratos e as próximas etapas.
 
 ### Execução integrada sem dados fictícios
@@ -479,7 +484,7 @@ cadastradas com o mesmo e-mail. Não existe endpoint público de bootstrap.
 
 ## Validação integrada no navegador e SMTP
 
-O [roteiro E2E](docs/validacao-navegador-smtp.md) passou com 11 cenários no Chrome,
+O [roteiro E2E](docs/validacao/validacao-navegador-smtp.md) passou com 11 cenários no Chrome,
 PostgreSQL temporário e Mailpit, incluindo recuperação de senha, inscrição,
 relatórios, entrega SMTP local e emissão/retificação de certificados.
 O executor `scripts/validate-browser-smtp.sh` preserva o ambiente de desenvolvimento

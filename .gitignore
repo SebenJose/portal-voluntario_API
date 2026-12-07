@@ -19,7 +19,6 @@ application-local.yml
 logs/
 
 # Project proposal and local documents
-/Docs/
 
 # IDEs
 .idea/

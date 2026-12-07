@@ -69,7 +69,7 @@ Foram removidos MSW, contas locais, fixtures e homologação simulada.
 
 ## Coleção Postman
 
-Validação de 23/10/2026. A [coleção Postman](../postman/README.md) cobre os cinco
+Validação de 23/10/2026. A [coleção Postman](../../postman/README.md) cobre os cinco
 itens do escopo da proposta e passou com Newman: 79 requisições e 140
 verificações, sem falhas, em PostgreSQL e Mailpit temporários no perfil `dev`
 (`scripts/test-postman.sh`). A execução encontrou e corrigiu dois defeitos:
@@ -114,15 +114,15 @@ inscrição, avisos, emissão/download/retificação de certificados e viewport 
 O JavaMailSender entregou mensagens ao Mailpit por SMTP real, sem mocks.
 Entrega em provedor/caixa externa e outros navegadores ainda não foram validados.
 
-Os [relatórios e exportações](relatorios-e-exportacao.md) têm testes de
+Os [relatórios e exportações](../funcionalidades/relatorios-e-exportacao.md) têm testes de
 permissões, filtros, proteção de células, formatos vazios e igualdade do saldo
 com o painel. O download privado preserva o charset e os bytes do CSV.
 
-A [documentação OpenAPI e Swagger](openapi-e-swagger.md) tem testes de cobertura
+A [documentação OpenAPI e Swagger](../api/openapi-e-swagger.md) tem testes de cobertura
 das rotas MVC e códigos de sucesso, autenticação, formatos de arquivos, senhas,
 conflitos e respostas sem corpo, além do acesso HTTP e desativação da interface.
 
-A [retificação de certificados](retificacao-de-certificados.md) foi validada
+A [retificação de certificados](../funcionalidades/retificacao-de-certificados.md) foi validada
 com preservação das emissões, saldo e eixo corrigidos, controle de acesso,
 histórico privado e duas solicitações concorrentes para o mesmo código.
 
@@ -150,12 +150,12 @@ não usa o perfil `dev` e não carrega os dados V900/V901. O PostgreSQL começa 
 O bootstrap opcional cria o primeiro administrador sem alterar uma conta
 administrativa existente; depois as contas de gestão são criadas pela interface.
 
-O [cancelamento de atividades](cancelamento-de-atividades.md) usa o mesmo bloqueio
+O [cancelamento de atividades](../funcionalidades/cancelamento-de-atividades.md) usa o mesmo bloqueio
 das inscrições, preserva os participantes e cria avisos na mesma transação.
 Atividades canceladas ficam identificadas no catálogo e no histórico, saem da
 agenda e recusam novas operações de inscrição, edição, presença e emissão.
 
-A [revisão de comprovantes](revisao-de-comprovantes.md) exige justificativa e a
+A [revisão de comprovantes](../funcionalidades/revisao-de-comprovantes.md) exige justificativa e a
 versão consultada. Autoria e data são registradas pelo servidor; decisões
 anteriores são preservadas e o histórico é acessível ao titular e à administração.
 Submissões anteriores à migração mantêm seu estado sem inventar revisões antigas.
